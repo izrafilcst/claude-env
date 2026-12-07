@@ -37,7 +37,7 @@ flowchart TD
     C --> D
     B -- "tudo ok" --> D["2 · Baixa este repo em ~/.claude-env"]
     D --> E["3 · scripts/install.mjs lê environment.json"]
-    E --> F["Marketplaces"] --> G["Plugins<br/>(trazem MCP servers e skills)"] --> H["Skills avulsas<br/>(clonadas dos repositórios de origem)"] --> I["MCP servers extras"] --> J["settings.json + CLAUDE.md global"]
+    E --> F["Marketplaces"] --> G["Plugins<br/>(trazem MCP servers e skills)"] --> H["Skills avulsas<br/>(clonadas dos repositórios de origem)"] --> I["MCP servers extras"] --> J["settings.json (sem CLAUDE.md global)"]
     J --> K["4 · doctor: confere tudo e lista o que ficou de fora"]
 ```
 
@@ -48,7 +48,7 @@ flowchart TD
 | 3. Instalador | [`scripts/install.mjs`](scripts/install.mjs) | Um só código em Node para Linux, macOS e Windows. Lê o manifesto e chama `claude plugin …`, `claude mcp …` e `git clone`. É idempotente. |
 | 4. Verificação | `install.mjs doctor` | Compara o manifesto com a máquina, nos dois sentidos. |
 
-Por segurança, o instalador **nunca apaga nada**. Antes de mexer no `settings.json` ele cria um `settings.json.bak-AAAAMMDDhhmmss`, e no `CLAUDE.md` global ele só acrescenta o bloco que falta.
+Por segurança, o instalador **nunca apaga nada**. Antes de mexer no `settings.json` ele cria um `settings.json.bak-AAAAMMDDhhmmss`, e quando escreve em um `CLAUDE.md` (só o do projeto, no perfil ruflo) ele apenas acrescenta o bloco que falta. O `CLAUDE.md` global não é tocado.
 
 ---
 
@@ -56,13 +56,38 @@ Por segurança, o instalador **nunca apaga nada**. Antes de mexer no `settings.j
 
 | Tipo | Itens | Escopo |
 |---|---|---|
-| **Marketplaces** | `claude-plugins-official`, `founder-skill`, `replica-skill`, `ruflo` | usuário |
-| **Plugins** | `superpowers`, `claude-md-management`, `context7`, `github`, `playwright`, `frontend-design`, `figma`, `founder-skill`, `replica-skill` | usuário |
-| **Skills** | 11 × `hunter-*`, 11 × `li-*`, `llm-council`, `council`, `skill-router` | usuário (`~/.claude/skills`) |
+| **Marketplaces** | `claude-plugins-official`, `founder-skill`, `replica-skill`, `ruflo`, `ponytail`, `ui-ux-pro-max-skill` | usuário |
+| **Plugins** | `superpowers`, `claude-md-management`, `context7`, `github`, `playwright`, `frontend-design`, `figma`, `founder-skill`, `replica-skill`, `ponytail`, `ui-ux-pro-max` | usuário |
+| **Skills** | 11 × `hunter-*`, 11 × `li-*`, 13 × `ig-*`, `impeccable` (tag fixa `skill-v4.13.0`), `llm-council`, `council`, `skill-router` | usuário (`~/.claude/skills`) |
 | **MCP servers** | `github`, `playwright`, `context7` e `figma` vêm junto com os plugins; o `ruflo` é por projeto | usuário / projeto |
-| **Configurações** | modelo `opus`, esforço `xhigh`, TUI fullscreen, tema escuro, notificações push, bloco do ruflo no `CLAUDE.md` global | usuário |
-| **Perfil por projeto** | `ruflo`: plugins `ruflo-mods`, `ruflo-swarm`, `ruflo-console` + MCP `ruflo` | projeto (opt-in) |
+| **Configurações** | modelo `sonnet` com assistente (`advisorModel`) `opus`, esforço `xhigh`, sem a linha `Co-Authored-By`, TUI fullscreen, tema escuro, notificações push. **Nada no `CLAUDE.md` global** | usuário |
+| **Perfil por projeto** | `ruflo`: plugins `ruflo-mods`, `ruflo-swarm`, `ruflo-console` + MCP `ruflo` + bloco de instruções no `CLAUDE.md` **do projeto** | projeto (opt-in) |
+| **Opcional `--with-ecc`** | `ecc` (Everything Claude Code): cerca de 327 skills, subagentes e hooks de aprendizado contínuo | usuário (opt-in) |
 | **Vem da conta claude.ai** | plugins *knowledge-work*, skills de documentos, conectores Gmail/Drive/Calendar | automático no `/login` |
+
+### O que NÃO é replicado (de propósito)
+
+Este repositório copia **configuração e ferramentas**, nunca **memória nem estado de uso**. Fica de fora para uma máquina nova começar limpa e nada do passado interferir.
+
+| Fica de fora | Por quê |
+|---|---|
+| Memória automática (`~/.claude/projects/*/memory`), histórico de sessões e `~/.claude.json` | É estado e contexto de projetos antigos. Em outra máquina vira instrução desatualizada |
+| Memória do ruflo (`memory_store`) e o aprendizado do ECC (`learned/`, instintos) | Acumulam com o uso e podem puxar a resposta para padrões do passado. Cada máquina aprende de novo |
+| Bloco do ruflo no `CLAUDE.md` **global** | Falava de memória e de ferramentas que só existem onde o ruflo está ligado, e valia em todo projeto. Agora o perfil ruflo o escreve só no `CLAUDE.md` do projeto |
+| `~/.claude/skills/synced/` (skills da sua conta) | Chegam sozinhas no `/login`, e copiar duplicaria. Podem trazer dados pessoais |
+| Credenciais, tokens e o `settings.json` inteiro | Nunca entram. O instalador só mescla as poucas chaves listadas em `settings` |
+| `interactive-teaching` | Está instalada em uma máquina, mas sem origem identificável: não dá para replicar |
+| As 9 skills deste repositório (`repo-vetter`, `ingest-reel` e as demais) | Cada descrição custa contexto em toda sessão. Copie só as que for usar, para um projeto (veja abaixo) |
+
+Para ver se **esta** máquina tem sobras do passado: `~/.claude-env/install.sh doctor`. Ele avisa, por exemplo, se o `CLAUDE.md` global ainda tem o bloco antigo do ruflo.
+
+**Usar as skills deste repositório num projeto:**
+
+```bash
+cp -R ~/.claude-env/skills/repo-vetter <projeto>/.claude/skills/
+```
+
+Elas são detectadas na sessão aberta (se não aparecer, `/reload-skills`). A base de conhecimento (`CLAUDE.md`, `knowledge/`) descreve cada uma.
 
 ---
 
@@ -206,6 +231,8 @@ Crie um diagrama de arquitetura deste repositório no FigJam.
 ### ruflo: orquestração multiagente (por projeto)
 **Por quê:** adiciona *swarms* de agentes coordenados, memória vetorial persistente entre sessões e roteamento inteligente de tarefas. Fica **por projeto** porque instala hooks e sobe um MCP via `npx`: pesado demais para toda sessão, ótimo em projetos grandes. O bloco no `CLAUDE.md` global avisa o Claude para procurar as ferramentas do ruflo quando elas existem.
 
+O bloco de instruções do ruflo (`config/ruflo-CLAUDE.md`) é escrito no `CLAUDE.md` **do projeto** onde você liga o perfil, nunca no global: a memória e as ferramentas do ruflo só fazem sentido onde ele está instalado.
+
 Ligar num projeto:
 
 ```bash
@@ -306,6 +333,46 @@ council this: aceito a proposta CLT ou continuo como freelancer?
 /skill-router status
 ```
 
+### ponytail: código mínimo
+**Por quê:** faz o Claude resolver com o menor código que funciona e dizer o que deixou de fora e qual risco sobrou. Vem como plugin com um hook de início de sessão que liga o modo em toda sessão (nível `full` por padrão, trocável com `/ponytail lite|full|ultra`; para desligar, diga "normal mode"). A ficha do repositório (`knowledge/repos/ponytail.md`) leu os hooks: só fazem o que declaram e não usam rede por padrão.
+
+```text
+/ponytail-help
+Resolva isto com o menor código que funciona e diga o que você deixou de fora.
+/ponytail-audit
+```
+
+### ui-ux-pro-max: design de interface
+**Por quê:** skills de design: sistema de design, estilo de UI, marca, banners e slides (marketplace `nextlevelbuilder/ui-ux-pro-max-skill`). Ainda **sem ficha** em `knowledge/repos/`: passe pelo `repo-vetter` antes de atualizar.
+
+```text
+Monte um design system para este app a partir do código atual.
+Crie um banner de lançamento em 1200x630 com a identidade da marca.
+```
+
+### impeccable: revisão de design antes de publicar
+**Por quê:** funciona como um QA de design: acha espaçamento torto, quebra de hierarquia e layout fraco antes de você publicar. Apache-2.0. É instalada copiando `.claude/skills/impeccable` do repositório `pbakaus/impeccable` **numa tag fixa** (`skill-v4.13.0`): um commit novo não muda o comportamento sem você ver. Ao atualizar a tag, revise. Ficha: `knowledge/repos/impeccable.md`.
+
+```text
+Faça uma crítica de design desta tela e liste o que corrigir primeiro.
+Deixe esta interface mais discreta e consistente.
+```
+
+### instagram-agent-skill: Instagram sem cara de IA
+**Por quê:** irmã da pack do LinkedIn e do mesmo autor (MIT): 13 skills `ig-*` (audit, caption, carousel, comment, dm, human, plan, profile, reel, reply, repurpose, story e viral).
+
+```text
+Audite o meu perfil do Instagram e liste 5 melhorias por impacto.
+Escreva a legenda deste carrossel sem tom de IA.
+```
+
+### ecc (opcional, `--with-ecc`): Everything Claude Code
+**Por que é opcional:** traz cerca de 327 skills, subagentes e hooks de aprendizado contínuo. Numa máquina com 425 skills, as descrições dele são cerca de 73% de todo o texto de skill que entra no contexto de **toda** sessão (estimativa grosseira de 35 mil tokens para o conjunto). O que ele aprende com o uso **não** é copiado. Instale se você usa as skills `ecc:*` com frequência. Para desligar sem desinstalar: `claude plugin disable ecc@ecc`.
+
+```bash
+~/.claude-env/install.sh --with-ecc
+```
+
 ### Vem com a conta claude.ai (automático)
 Estes itens **não** são instalados pelo script: eles sincronizam sozinhos quando você faz `/login` com a mesma conta. Instalar por cima duplicaria as skills.
 
@@ -340,12 +407,14 @@ Crie uma apresentação .pptx de 10 slides a partir deste relatório.
 
 | Chave | Valor | Por quê |
 |---|---|---|
-| `model` | `opus` | Modelo mais capaz por padrão |
-| `effortLevel` / `modelSettings` | `xhigh` | Mais raciocínio por resposta no Opus e no Sonnet |
+| `model` | `sonnet` | Modelo padrão atual |
+| `advisorModel` | `opus` | Modelo que o Claude consulta como revisor em tarefas longas |
+| `effortLevel` / `modelSettings` | `xhigh` | Mais raciocínio por resposta no Opus e no Sonnet, com janela de autocompactação de 1.000.000 de tokens |
+| `includeCoAuthoredBy` | `false` | Não acrescenta a linha `Co-Authored-By` nos commits |
 | `tui` | `fullscreen` | Interface em tela cheia |
 | `theme` | `dark` | Tema escuro |
 | `agentPushNotifEnabled` | `true` | Avisa quando um agente em segundo plano termina |
-| `CLAUDE.md` global | bloco do ruflo | Lembra o Claude de usar as ferramentas do ruflo quando o projeto tiver |
+| `CLAUDE.md` global | (nenhum) | De propósito: nenhuma instrução herdada. O bloco do ruflo vai só para o `CLAUDE.md` do projeto onde o perfil é ligado |
 
 ---
 
@@ -359,6 +428,7 @@ Crie uma apresentação .pptx de 10 slides a partir deste relatório.
 | Rodar só algumas etapas | `~/.claude-env/install.sh --only skills,settings` | `… install.ps1 -Only skills,settings` |
 | Ligar o ruflo num projeto | `~/.claude-env/install.sh project ruflo <pasta>` | `… install.ps1 -Command project -Name ruflo -Dir <pasta>` |
 | Incluir plugins da conta | `… --with-cowork` | `… -WithCowork` |
+| Incluir o ECC (opcional) | `… --with-ecc` | `… -With ecc` |
 | Testar sem tocar no seu `~/.claude` | `CLAUDE_CONFIG_DIR=/tmp/teste ./install.sh` | `$env:CLAUDE_CONFIG_DIR='C:\tmp\teste'; .\install.ps1` |
 
 `…` = `https://raw.githubusercontent.com/izrafilcst/claude-env/main`. Etapas válidas para `--only`: `marketplaces`, `plugins`, `skills`, `mcp`, `settings`.
@@ -404,8 +474,11 @@ claude-env/
 ├── install.ps1             # bootstrap Windows
 ├── environment.json        # o manifesto: tudo que compõe o ambiente
 ├── scripts/install.mjs     # instalador único (install | doctor | project)
-├── skills/                 # skills sem repositório público (council, skill-router)
-├── config/CLAUDE.md        # bloco do CLAUDE.md global
+├── skills/                 # council e skill-router (instaladas) e as 9 skills da base de conhecimento (cópia manual)
+├── config/ruflo-CLAUDE.md  # bloco do ruflo, escrito só no CLAUDE.md do projeto (nunca no global)
+├── CLAUDE.md               # base de conhecimento (temas dos Reels), só vale ao abrir este repo
+├── knowledge/              # fichas de repositórios, guias, decisões e plano
+├── PROJETOS.md             # fichas dos projetos (modelo e registro)
 └── .github/workflows/      # CI nos 3 sistemas
 ```
 

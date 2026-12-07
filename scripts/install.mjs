@@ -8,7 +8,8 @@
 // Opções:
 //   --dry-run          mostra o que seria feito, sem executar nada
 //   --only <etapas>    marketplaces,plugins,skills,mcp,settings (separadas por vírgula)
-//   --with-cowork      inclui os plugins que normalmente chegam pela conta claude.ai
+//   --with-<extra>     inclui um extra opcional do manifesto: cowork (plugins que normalmente
+//                      chegam pela conta claude.ai) ou ecc (Everything Claude Code)
 //
 // Respeita CLAUDE_CONFIG_DIR (útil para testar sem tocar no seu ~/.claude).
 
@@ -52,11 +53,11 @@ const die = (s) => {
 // ---------------------------------------------------------------- argumentos
 
 function parseArgs(argv) {
-  const opts = { command: 'install', rest: [], dryRun: false, withCowork: false, only: null };
+  const opts = { command: 'install', rest: [], dryRun: false, withExtras: [], only: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dry-run') opts.dryRun = true;
-    else if (a === '--with-cowork') opts.withCowork = true;
+    else if (a.startsWith('--with-')) opts.withExtras.push(a.slice(7));
     else if (a === '--only') opts.only = (argv[++i] || '').split(',').filter(Boolean);
     else if (a.startsWith('--only=')) opts.only = a.slice(7).split(',').filter(Boolean);
     else if (a === '-h' || a === '--help') opts.rest.unshift('help');
@@ -72,6 +73,17 @@ function parseArgs(argv) {
 
 const opts = parseArgs(process.argv.slice(2));
 const want = (step) => !opts.only || opts.only.includes(step);
+
+// Extras opcionais do manifesto (--with-cowork, --with-ecc...). Nome inexistente é erro, não silêncio.
+for (const name of opts.withExtras) {
+  if (!MANIFEST.extras?.[name]) {
+    die(`extra desconhecido: --with-${name}. Disponíveis: ${Object.keys(MANIFEST.extras || {}).map((n) => `--with-${n}`).join(', ')}`);
+  }
+}
+const extrasOf = (names) => ({
+  marketplaces: names.flatMap((n) => MANIFEST.extras[n].marketplaces || []),
+  plugins: names.flatMap((n) => MANIFEST.extras[n].plugins || []),
+});
 
 // ---------------------------------------------------------------- execução de comandos
 
@@ -242,28 +254,28 @@ function applySettings() {
 
 const normalize = (s) => s.replace(/\r\n/g, '\n').trim();
 
-function claudeMdBlock() {
-  return MANIFEST.claudeMd ? normalize(fs.readFileSync(path.join(ROOT, MANIFEST.claudeMd), 'utf8')) : '';
+function claudeMdBlock(rel = MANIFEST.claudeMd) {
+  return rel ? normalize(fs.readFileSync(path.join(ROOT, rel), 'utf8')) : '';
 }
 
-function applyClaudeMd() {
-  const block = claudeMdBlock();
+// Acrescenta um bloco ao fim de um CLAUDE.md (o global ou o de um projeto). Nunca apaga nada.
+function applyClaudeMd(rel = MANIFEST.claudeMd, file = path.join(CLAUDE_DIR, 'CLAUDE.md'), label = 'CLAUDE.md global') {
+  const block = claudeMdBlock(rel);
   if (!block) return;
-  const file = path.join(CLAUDE_DIR, 'CLAUDE.md');
   const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-  if (normalize(current).includes(block)) return skip('CLAUDE.md global (já estava)');
-  if (opts.dryRun) return console.log(`    acrescentar ${MANIFEST.claudeMd} ao fim de ${file}`);
+  if (normalize(current).includes(block)) return skip(`${label} (já estava)`);
+  if (opts.dryRun) return console.log(`    acrescentar ${rel} ao fim de ${file}`);
   const glue = current.trim() ? `${current.replace(/\s*$/, '')}\n\n` : '';
-  fs.mkdirSync(CLAUDE_DIR, { recursive: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${glue}${block}\n`);
-  ok('CLAUDE.md global');
+  ok(label);
 }
 
 // ---------------------------------------------------------------- comandos
 
 function install() {
   preflight();
-  const extras = opts.withCowork ? MANIFEST.extras.cowork : { marketplaces: [], plugins: [] };
+  const extras = extrasOf(opts.withExtras);
   if (want('marketplaces')) {
     title('Marketplaces');
     addMarketplaces([...MANIFEST.marketplaces, ...extras.marketplaces]);
@@ -308,12 +320,13 @@ function project() {
   title(`Perfil "${name}" em ${cwd}`);
   installPlugins(profiles[name].plugins || [], { scope: 'project', cwd });
   addMcpServers(profiles[name].mcpServers || [], { scope: 'local', cwd });
+  applyClaudeMd(profiles[name].claudeMd, path.join(cwd, 'CLAUDE.md'), 'CLAUDE.md do projeto');
   finish();
 }
 
 function doctor() {
   const check = (cond, label, hint = '') => (cond ? ok(label) : bad(hint ? `${label}: ${hint}` : label));
-  const extras = opts.withCowork ? MANIFEST.extras.cowork : { marketplaces: [], plugins: [] };
+  const extras = extrasOf(opts.withExtras);
 
   title('Pré-requisitos');
   ok(`node ${process.versions.node}`);
@@ -352,19 +365,27 @@ function doctor() {
     check(JSON.stringify(settings[k]) === JSON.stringify(merged), `settings.${k}`, 'diferente do manifesto');
   }
   const md = path.join(CLAUDE_DIR, 'CLAUDE.md');
-  check(fs.existsSync(md) && normalize(fs.readFileSync(md, 'utf8')).includes(claudeMdBlock()), 'CLAUDE.md global', 'bloco ausente');
+  const globalMd = fs.existsSync(md) ? normalize(fs.readFileSync(md, 'utf8')) : '';
+  if (MANIFEST.claudeMd) check(globalMd.includes(claudeMdBlock()), 'CLAUDE.md global', 'bloco ausente');
+  // Sobra de versões antigas: o bloco do ruflo no CLAUDE.md global vale em TODO projeto, mesmo sem o ruflo.
+  const ruflo = MANIFEST.projectProfiles?.ruflo?.claudeMd;
+  if (ruflo && globalMd.includes(claudeMdBlock(ruflo))) {
+    skip(`CLAUDE.md global ainda tem o bloco do ruflo (legado, fala de memória e de ferramentas que só existem onde o ruflo está ligado). Remova-o de ${md}: o perfil ruflo agora o põe só no projeto`);
+  }
 
   title('Tokens e autenticação');
   if (process.env.GITHUB_PERSONAL_ACCESS_TOKEN) ok('GITHUB_PERSONAL_ACCESS_TOKEN definido');
   else skip('GITHUB_PERSONAL_ACCESS_TOKEN não definido: o MCP do plugin github não conecta sem ele');
 
   title('Instalado aqui, mas fora do manifesto');
-  const knownPlugins = new Set([...MANIFEST.plugins, ...MANIFEST.extras.cowork.plugins]);
-  const knownMarkets = new Set([...MANIFEST.marketplaces, ...MANIFEST.extras.cowork.marketplaces].map((m) => m.name));
+  const allExtras = extrasOf(Object.keys(MANIFEST.extras || {}));
+  const knownPlugins = new Set([...MANIFEST.plugins, ...allExtras.plugins]);
+  const knownMarkets = new Set([...MANIFEST.marketplaces, ...allExtras.marketplaces].map((m) => m.name));
   const knownSkills = new Set(expectedSkills);
   const stray = [
     ...[...markets].filter((n) => !knownMarkets.has(n)).map((n) => `marketplace ${n}`),
-    ...[...userPlugins.keys()].filter((id) => !knownPlugins.has(id)).map((id) => `plugin ${id}`),
+    // @builtin vem embutido no próprio Claude Code: não é instalável nem faz parte do ambiente a replicar.
+    ...[...userPlugins.keys()].filter((id) => !knownPlugins.has(id) && !id.endsWith('@builtin')).map((id) => `plugin ${id}`),
     ...(fs.existsSync(SKILLS_DIR) ? fs.readdirSync(SKILLS_DIR) : [])
       .filter((d) => !knownSkills.has(d) && fs.existsSync(path.join(SKILLS_DIR, d, 'SKILL.md')))
       .map((d) => `skill ${d}`),

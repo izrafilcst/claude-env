@@ -16,7 +16,8 @@ param(
     [string]$Dir = '',
     [string[]]$Only = @(),
     [switch]$DryRun,
-    [switch]$WithCowork
+    [switch]$WithCowork,
+    [string[]]$With = @()
 )
 
 # Corpo num escopo proprio: com "irm | iex" o script roda dentro da sessao do usuario,
@@ -110,6 +111,7 @@ $code = & {
     }
     if ($DryRun) { $nodeArgs += '--dry-run' }
     if ($WithCowork) { $nodeArgs += '--with-cowork' }
+    foreach ($extra in $With) { $nodeArgs += "--with-$extra" }
     if ($Only) { $nodeArgs += @('--only', ($Only -join ',')) }
 
     node (Join-Path $src 'scripts\install.mjs') @nodeArgs | Out-Host
